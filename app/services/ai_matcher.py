@@ -1,7 +1,8 @@
 from functools import lru_cache
-from sklearn.metrics.pairwise import cosine_similarity
-from sentence_transformers import SentenceTransformer
+import os
 import re
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
 
 KEYWORDS = {
     "python", "fastapi", "django", "flask", "react", "nextjs", "javascript", "typescript",
@@ -16,14 +17,42 @@ KEYWORDS = {
 
 @lru_cache(maxsize=1)
 def _get_model():
-    print("🧠 [AI] Loading all-MiniLM-L6-v2 model...")
-    return SentenceTransformer("all-MiniLM-L6-v2")
+    if os.getenv("LIGHTWEIGHT_MATCHER", "").lower() in {"1", "true", "yes"}:
+        return None
+    try:
+        from sentence_transformers import SentenceTransformer
+
+        print("🧠 [AI] Loading all-MiniLM-L6-v2 model...")
+        return SentenceTransformer("all-MiniLM-L6-v2")
+    except Exception:
+        print("⚡ [AI] Using lightweight scikit-learn TF-IDF + skill matcher.")
+        return None
 
 
 def _extract_keywords(text: str) -> set[str]:
     text = text.lower()
     words = re.findall(r"\b\w+\b", text)
     return {w for w in words if w in KEYWORDS}
+
+
+def _compute_tfidf_scores(resume_text: str, job_descriptions: list[str]) -> list[float]:
+    """Lightweight fallback similarity using word/bigram TF-IDF + skill overlap."""
+    vectorizer = TfidfVectorizer(ngram_range=(1, 2), stop_words="english", max_features=8000)
+    matrix = vectorizer.fit_transform([resume_text, *job_descriptions])
+    sims = cosine_similarity(matrix[0:1], matrix[1:])[0]
+
+    resume_kw = _extract_keywords(resume_text)
+    scores = []
+    for desc, sim in zip(job_descriptions, sims):
+        job_kw = _extract_keywords(desc)
+        scaled_tfidf = min(1.0, float(sim) * 2.0)
+        if job_kw:
+            skill_ratio = len(resume_kw & job_kw) / len(job_kw)
+            combined = 0.50 * scaled_tfidf + 0.50 * skill_ratio
+        else:
+            combined = scaled_tfidf
+        scores.append(round(min(98.0, combined * 100), 1))
+    return scores
 
 
 def _build_feedback(score: float, matched: set[str], missing: set[str], resume_kw: set[str]) -> str:
@@ -67,9 +96,12 @@ def analyze_resume_against_jd(resume_text: str, job_description: str) -> dict:
         }
 
     model = _get_model()
-    embeddings = model.encode([resume_text, job_description])
-    similarity = cosine_similarity(embeddings[0].reshape(1, -1), embeddings[1].reshape(1, -1))[0][0]
-    score = round(float(similarity) * 100, 1)
+    if model is not None:
+        embeddings = model.encode([resume_text, job_description])
+        similarity = cosine_similarity(embeddings[0].reshape(1, -1), embeddings[1].reshape(1, -1))[0][0]
+        score = round(float(similarity) * 100, 1)
+    else:
+        score = _compute_tfidf_scores(resume_text, [job_description])[0]
 
     resume_kw = _extract_keywords(resume_text)
     job_kw = _extract_keywords(job_description)
@@ -99,16 +131,19 @@ def rank_jobs_for_resume(resume_text: str, jobs: list[dict], limit: int = 12) ->
     if not valid_jobs:
         return []
 
-    model = _get_model()
-    resume_emb = model.encode([resume_text])
     job_descs = [j["description"] for j in valid_jobs]
-    job_embs = model.encode(job_descs, batch_size=64, show_progress_bar=False)
-    similarities = cosine_similarity(resume_emb, job_embs)[0]
+    model = _get_model()
+    if model is not None:
+        resume_emb = model.encode([resume_text])
+        job_embs = model.encode(job_descs, batch_size=64, show_progress_bar=False)
+        similarities = cosine_similarity(resume_emb, job_embs)[0]
+        scores = [round(float(sim) * 100, 1) for sim in similarities]
+    else:
+        scores = _compute_tfidf_scores(resume_text, job_descs)
 
     resume_kw = _extract_keywords(resume_text)
     ranked = []
-    for job, sim in zip(valid_jobs, similarities):
-        score = round(float(sim) * 100, 1)
+    for job, score in zip(valid_jobs, scores):
         job_kw = _extract_keywords(job["description"])
         matched = resume_kw & job_kw
         missing = job_kw - resume_kw

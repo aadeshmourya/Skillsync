@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: skillsync-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: DB_NAME
+        value: skillsync
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_EXPIRE_DAYS
+        value: "7"
+      - key: UPLOAD_DIR
+        value: uploads
+      - key: SCRAPER_INTERVAL_HOURS
+        value: "6"
+      - key: ALLOW_LOCALHOST_CORS
+        value: "false"
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: GMAIL_USER
+        sync: false
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false

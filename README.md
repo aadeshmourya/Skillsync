@@ -48,10 +48,11 @@ Skillsync/
 │   ├── vercel.json              # SPA rewrite rules for Vercel
 │   ├── public/_redirects        # SPA rewrite rules for Netlify
 │   └── .env.example             # Frontend environment variable template
-├── Dockerfile                   # Docker image for Hugging Face Spaces / Cloud Run
+├── Dockerfile                   # Slim Docker image for Render / Cloud Run
+├── render.yaml                  # Render Blueprint (free tier Docker service)
 ├── .dockerignore
 ├── requirements.txt             # Local Python environment dependencies
-├── requirements.docker.txt      # Slim CPU-only container dependencies
+├── requirements.docker.txt      # Slim container dependencies (fits 512 MB RAM)
 └── .env.example                 # Backend environment variable template
 ```
 
@@ -123,14 +124,13 @@ Open the local URL printed by Vite (typically `http://localhost:5173`).
 
 ---
 
-## Deployment (Vercel + Hugging Face Spaces)
+## Deployment (Vercel + Render Free)
 
-### Backend — Hugging Face Spaces (Docker, 16 GB RAM free)
+### Backend — Render (Docker, Free 512 MB Tier)
 1. Allow `0.0.0.0/0` in **MongoDB Atlas → Network Access**.
-2. Create a new **Docker (Blank)** Space on Hugging Face (`app_port: 7860`, which matches [Dockerfile](Dockerfile)).
-3. Add your backend environment variables and secrets under the Space's **Settings → Variables and secrets** (set `ALLOW_LOCALHOST_CORS=false`, and set `FRONTEND_URL` + `ALLOWED_ORIGINS` to your Vercel URL).
-4. Push the repository to your Space remote (`sdk: docker`, `app_port: 7860` in the Space's `README.md`).
+2. In Render, create a **New Web Service** (or **Blueprint** using [render.yaml](render.yaml)) connected to `aadeshmourya/Skillsync` with **Language / Runtime** set to **Docker**.
+3. Add your secrets (`MONGO_URI`, `JWT_SECRET`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`) and set `ALLOW_LOCALHOST_CORS=false`, plus `FRONTEND_URL` and `ALLOWED_ORIGINS` to your Vercel URL.
 
 ### Frontend — Vercel
 1. Import `aadeshmourya/Skillsync` in Vercel with **Root Directory** set to `frontend` and **Framework Preset** set to `Vite`.
-2. Set `VITE_API_URL` to your Hugging Face Space URL (e.g., `https://<user>-<space>.hf.space`) and deploy.
+2. Set `VITE_API_URL` to your Render service URL (e.g., `https://skillsync-api.onrender.com`) and deploy.
