@@ -1,3 +1,4 @@
+from typing import Optional
 from pydantic_settings import BaseSettings
 
 
@@ -9,8 +10,11 @@ class Settings(BaseSettings):
     JWT_EXPIRE_DAYS: int = 7
     UPLOAD_DIR: str = "uploads"
     SCRAPER_INTERVAL_HOURS: int = 6
-    GMAIL_USER: str
-    GMAIL_APP_PASSWORD: str
+    GMAIL_USER: str = ""
+    GMAIL_APP_PASSWORD: str = ""
+    RESEND_API_KEY: Optional[str] = None
+    RESEND_FROM_EMAIL: str = "SkillSync <onboarding@resend.dev>"
+    BREVO_API_KEY: Optional[str] = None
     FRONTEND_URL: str = "http://localhost:5173"
     ALLOWED_ORIGINS: str = "http://localhost:5173"
     ALLOW_LOCALHOST_CORS: bool = True

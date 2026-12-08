@@ -7,12 +7,8 @@ new jobs and sends a digest email with their top matches.
 """
 from app.database import users_collection
 from app.services.ai_matcher import calculate_match_score
-from app.services.email_service import send_otp_email  # reuse SMTP setup
+from app.services.email_service import send_html_email
 from app.config import settings
-
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 
 
 async def send_job_digest_email(email: str, matches: list[dict], total_new: int) -> bool:
@@ -20,11 +16,6 @@ async def send_job_digest_email(email: str, matches: list[dict], total_new: int)
     Sends a new jobs digest email to a user with their top ATS-matched listings.
     """
     try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = f"SkillSync — {total_new} New Job{'s' if total_new != 1 else ''} Match Your Profile"
-        msg["From"] = f"SkillSync <{settings.GMAIL_USER}>"
-        msg["To"] = email
-
         # Build job cards HTML
         job_cards = ""
         for match in matches[:5]:  # top 5 only
@@ -78,14 +69,11 @@ async def send_job_digest_email(email: str, matches: list[dict], total_new: int)
         </div>
         """
 
-        msg.attach(MIMEText(html, "html"))
-
-        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as server:
-            server.login(settings.GMAIL_USER, settings.GMAIL_APP_PASSWORD)
-            server.sendmail(settings.GMAIL_USER, email, msg.as_string())
-
-        print(f"✅ [NOTIFY] Job digest sent to {email} ({len(matches)} matches)")
-        return True
+        subject = f"SkillSync — {total_new} New Job{'s' if total_new != 1 else ''} Match Your Profile"
+        sent = await send_html_email(email, subject, html)
+        if sent:
+            print(f"✅ [NOTIFY] Job digest sent to {email} ({len(matches)} matches)")
+        return sent
 
     except Exception as e:
         print(f"⚠️  [NOTIFY] Failed to send digest to {email}: {e}")
