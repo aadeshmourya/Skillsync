@@ -1,5 +1,5 @@
-import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -35,8 +35,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"❌ [CRITICAL] Database startup failed: {e}")
 
-    # Run scraper + notifications in background so the API accepts requests immediately
-    asyncio.create_task(scrape_and_notify())
+    # Delay first scrape slightly so Uvicorn opens the port & passes health checks fast
+    scheduler.add_job(
+        scrape_and_notify,
+        "date",
+        run_date=datetime.now(timezone.utc) + timedelta(seconds=30),
+        id="initial_scrape_and_notify",
+    )
     scheduler.add_job(
         scrape_and_notify,
         "interval",
@@ -44,7 +49,7 @@ async def lifespan(app: FastAPI):
         id="scrape_and_notify"
     )
     scheduler.start()
-    print(f"⏰ [SCHEDULER] Scraper + notifications running every {settings.SCRAPER_INTERVAL_HOURS}h.")
+    print(f"⏰ [SCHEDULER] Initial scrape in 30s, then every {settings.SCRAPER_INTERVAL_HOURS}h.")
 
     yield
 
@@ -79,7 +84,7 @@ app.include_router(jobs.router)
 app.include_router(tracker.router)
 
 
-@app.get("/", status_code=status.HTTP_200_OK, tags=["Health"])
+@app.api_route("/", methods=["GET", "HEAD"], status_code=status.HTTP_200_OK, tags=["Health"])
 async def health_check():
     return {
         "service": "SkillSync AI Engine",

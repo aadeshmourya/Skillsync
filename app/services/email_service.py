@@ -43,6 +43,8 @@ async def send_html_email(to_email: str, subject: str, html: str) -> bool:
                 resp.raise_for_status()
             print(f"✅ [EMAIL:BREVO] Email sent to {to_email}")
             return True
+        except httpx.HTTPStatusError as e:
+            print(f"⚠️  [EMAIL:BREVO] HTTP {e.response.status_code} for {to_email}: {e.response.text}")
         except Exception as e:
             print(f"⚠️  [EMAIL:BREVO] Failed for {to_email}: {e}")
 

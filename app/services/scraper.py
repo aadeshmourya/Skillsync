@@ -15,6 +15,7 @@ Requirements (add to requirements.txt)
     httpx==0.27.0
 """
 
+import asyncio
 import hashlib
 import html
 import re
@@ -22,6 +23,7 @@ from datetime import datetime, timezone
 
 import httpx
 import feedparser
+from pymongo import UpdateOne
 
 from app.database import jobs_collection
 
@@ -317,7 +319,7 @@ async def _fetch_rss_feed(feed_cfg: dict, client: httpx.AsyncClient) -> list[dic
     try:
         response = await client.get(url, timeout=15)
         response.raise_for_status()
-        parsed = feedparser.parse(response.text)
+        parsed = await asyncio.to_thread(feedparser.parse, response.text)
 
         if parsed.bozo and not parsed.entries:
             print(f"⚠️  [SCRAPER] {name}: malformed feed — {parsed.bozo_exception}")
@@ -363,34 +365,46 @@ async def _fetch_rss_feed(feed_cfg: dict, client: httpx.AsyncClient) -> list[dic
 
 async def _upsert_jobs(raw_jobs: list[dict]) -> list[dict]:
     """
-    Upserts all jobs. Returns only the ones that were newly inserted
-    (not already in DB) so the notification service can email users.
+    Bulk-upserts all jobs in a single MongoDB round-trip.
+    Returns only newly inserted job dicts so notifications email users.
     """
-    new_jobs = []
-    now = datetime.now(timezone.utc)
+    if not raw_jobs:
+        return []
 
+    now = datetime.now(timezone.utc)
+    deduped: dict[str, dict] = {}
     for item in raw_jobs:
         job_id = _generate_job_id(item["title"], item["company"])
+        deduped.setdefault(job_id, item)
 
-        result = await jobs_collection.update_one(
-            {"job_id": job_id},
-            {
-                "$setOnInsert": {
-                    "job_id": job_id,
-                    "title": item["title"],
-                    "company": item["company"],
-                    "description": item["description"],
-                    "location": item.get("location", "Remote"),
-                    "url": item.get("url"),
-                    "source": item.get("source", "RSS Feed"),
-                    "scraped_at": now,
-                }
-            },
-            upsert=True,
+    existing_ids = set(await jobs_collection.distinct("job_id", {"job_id": {"$in": list(deduped.keys())}}))
+
+    operations = []
+    new_jobs = []
+    for job_id, item in deduped.items():
+        if job_id not in existing_ids:
+            new_jobs.append(item)
+        operations.append(
+            UpdateOne(
+                {"job_id": job_id},
+                {
+                    "$setOnInsert": {
+                        "job_id": job_id,
+                        "title": item["title"],
+                        "company": item["company"],
+                        "description": item["description"],
+                        "location": item.get("location", "Remote"),
+                        "url": item.get("url"),
+                        "source": item.get("source", "RSS Feed"),
+                        "scraped_at": now,
+                    }
+                },
+                upsert=True,
+            )
         )
 
-        if result.upserted_id:
-            new_jobs.append(item)
+    if operations:
+        await jobs_collection.bulk_write(operations, ordered=False)
 
     return new_jobs
 
