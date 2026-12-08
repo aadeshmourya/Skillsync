@@ -1,13 +1,3 @@
----
-title: SkillSync AI Backend
-emoji: ⚡
-colorFrom: yellow
-colorTo: gray
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # SkillSync — AI Career Assistant
 
 SkillSync is a full-stack AI career assistant that unifies **automated job discovery**, **multi-resume management**, **semantic ATS matching**, **email job alerts**, and **application tracking** in one workspace.
@@ -40,26 +30,29 @@ SkillSync is a full-stack AI career assistant that unifies **automated job disco
 ```text
 Skillsync/
 ├── app/
-│   ├── main.py              # FastAPI app, CORS, and APScheduler lifespan
-│   ├── config.py            # Environment settings (Pydantic)
-│   ├── database.py          # MongoDB connection and indexes
-│   ├── routes/              # auth, resume, jobs, tracker, guard
-│   ├── schemas/             # Pydantic request/response schemas
-│   ├── services/            # AI matcher, scraper, parser, email & digest notifications
-│   └── utils/               # JWT handler & standard response helper
+│   ├── main.py                  # FastAPI app, CORS, and APScheduler lifespan
+│   ├── config.py                # Environment settings (Pydantic)
+│   ├── database.py              # MongoDB connection and indexes
+│   ├── routes/                  # auth, resume, jobs, tracker, guard
+│   ├── schemas/                 # Pydantic request/response schemas
+│   ├── services/                # AI matcher, scraper, parser, email & digest notifications
+│   └── utils/                   # JWT handler & standard response helper
 ├── frontend/
 │   ├── src/
-│   │   ├── api/             # Axios client with JWT interceptor
-│   │   ├── components/      # Sidebar, Topbar, StatCard, Loader
-│   │   ├── context/         # AuthContext
-│   │   ├── pages/           # Landing, Login, VerifyOTP, Dashboard, ResumeManager, Analyzer, Applications, Notifications
-│   │   ├── services/        # API service wrappers
-│   │   └── utils/           # Date & notification helpers
-│   ├── vercel.json          # SPA rewrite rules for Vercel
-│   └── public/_redirects    # SPA rewrite rules for Netlify
-├── .env.example             # Backend environment variable template
-├── frontend/.env.example    # Frontend environment variable template
-└── requirements.txt
+│   │   ├── api/                 # Axios client with JWT interceptor
+│   │   ├── components/          # Sidebar, Topbar, StatCard, Loader
+│   │   ├── context/             # AuthContext
+│   │   ├── pages/               # Landing, Login, VerifyOTP, Dashboard, ResumeManager, Analyzer, Applications, Notifications
+│   │   ├── services/            # API service wrappers
+│   │   └── utils/               # Date & notification helpers
+│   ├── vercel.json              # SPA rewrite rules for Vercel
+│   ├── public/_redirects        # SPA rewrite rules for Netlify
+│   └── .env.example             # Frontend environment variable template
+├── Dockerfile                   # Docker image for Hugging Face Spaces / Cloud Run
+├── .dockerignore
+├── requirements.txt             # Local Python environment dependencies
+├── requirements.docker.txt      # Slim CPU-only container dependencies
+└── .env.example                 # Backend environment variable template
 ```
 
 ---
@@ -69,22 +62,15 @@ Skillsync/
 ### 1. Clone & configure environment variables
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/aadeshmourya/Skillsync.git
 cd Skillsync
 ```
 
-Create a `.env` file in the root directory from `.env.example`:
+Create `.env` in the root directory from `.env.example` and fill in your values:
 
-```bash
-cp .env.example .env
-```
-
-Fill in `MONGO_URI`, `JWT_SECRET`, `GMAIL_USER`, and `GMAIL_APP_PASSWORD` in `.env`.
-
-Create `frontend/.env` from `frontend/.env.example`:
-
-```bash
-cp frontend/.env.example frontend/.env
+```powershell
+Copy-Item .env.example .env
+Copy-Item frontend\.env.example frontend\.env
 ```
 
 ### 2. Backend setup & run
@@ -96,7 +82,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-API docs will be available at `http://localhost:8000/docs`.
+API docs are available at `http://localhost:8000/docs`.
 
 ### 3. Frontend setup & run
 
@@ -112,6 +98,19 @@ Open the local URL printed by Vite (typically `http://localhost:5173`).
 
 ---
 
+## Environment Variables
+
+| File / Target | Variable | Purpose |
+|---|---|---|
+| Backend | `MONGO_URI`, `DB_NAME` | MongoDB Atlas connection string & database name |
+| Backend | `JWT_SECRET`, `JWT_ALGORITHM`, `JWT_EXPIRE_DAYS` | JWT signing secret and token expiry |
+| Backend | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Gmail SMTP credentials for OTP & job digest emails |
+| Backend | `FRONTEND_URL`, `ALLOWED_ORIGINS`, `ALLOW_LOCALHOST_CORS` | Email digest links and CORS allowlist |
+| Backend | `UPLOAD_DIR`, `SCRAPER_INTERVAL_HOURS` | Upload folder and background scraper cadence |
+| Frontend | `VITE_API_URL` | Base URL of the FastAPI backend |
+
+---
+
 ## API Overview
 
 | Group | Endpoints |
@@ -124,12 +123,14 @@ Open the local URL printed by Vite (typically `http://localhost:5173`).
 
 ---
 
-## Deployment Notes
+## Deployment (Vercel + Hugging Face Spaces)
 
-- **Backend (Render / Railway / Cloud Run):**
-  - Use a **1GB+ RAM** instance so `torch` and `all-MiniLM-L6-v2` load reliably.
-  - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-  - Set `FRONTEND_URL`, `ALLOWED_ORIGINS` (your deployed frontend URL), and `ALLOW_LOCALHOST_CORS=false` alongside your `.env` secrets.
-- **Frontend (Vercel / Netlify):**
-  - Set the root directory to `frontend`, build command to `npm run build`, and output directory to `dist`.
-  - Set `VITE_API_URL` to your deployed backend URL.
+### Backend — Hugging Face Spaces (Docker, 16 GB RAM free)
+1. Allow `0.0.0.0/0` in **MongoDB Atlas → Network Access**.
+2. Create a new **Docker (Blank)** Space on Hugging Face (`app_port: 7860`, which matches [Dockerfile](Dockerfile)).
+3. Add your backend environment variables and secrets under the Space's **Settings → Variables and secrets** (set `ALLOW_LOCALHOST_CORS=false`, and set `FRONTEND_URL` + `ALLOWED_ORIGINS` to your Vercel URL).
+4. Push the repository to your Space remote (`sdk: docker`, `app_port: 7860` in the Space's `README.md`).
+
+### Frontend — Vercel
+1. Import `aadeshmourya/Skillsync` in Vercel with **Root Directory** set to `frontend` and **Framework Preset** set to `Vite`.
+2. Set `VITE_API_URL` to your Hugging Face Space URL (e.g., `https://<user>-<space>.hf.space`) and deploy.
